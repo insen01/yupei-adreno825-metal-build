@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-a825-metal:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Checkout build repo
@@ -17,9 +17,13 @@ jobs:
         run: |
           HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
             brew install glslang shaderc spirv-tools bison llvm
-          echo "/opt/homebrew/opt/bison/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          BISON_PREFIX=$(brew --prefix bison)
+          LLVM_PREFIX=$(brew --prefix llvm)
+          BREW_PREFIX=$(brew --prefix)
+          echo "$BISON_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "$LLVM_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "$BREW_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "BISON_BIN=$BISON_PREFIX/bin/bison" >> "$GITHUB_ENV"
           # Ensure Rust 1.98.0 (or fallback to latest stable if 1.98.0 is not yet published)
           if rustup toolchain install 1.98.0 --profile minimal --target aarch64-apple-ios; then
             echo "Installed Rust 1.98.0"
@@ -36,13 +40,13 @@ jobs:
           '
           fi
           xcrun --sdk iphoneos --show-sdk-path
-          /opt/homebrew/opt/bison/bin/bison --version | head -n 1
-          /opt/homebrew/opt/llvm/bin/llvm-as --version | head -n 1
+          "$BISON_PREFIX/bin/bison" --version | head -n 1
+          "$LLVM_PREFIX/bin/llvm-as" --version | head -n 1
 
       - name: Prepare Mesa (sparse) and apply Turnip + Adreno 825 patches
         run: |
           mkdir -p .cache/mesa-tools/bin .cache/gpu-reference
-          ln -sfn /opt/homebrew/opt/bison/bin/bison .cache/mesa-tools/bin/bison
+          ln -sfn "$BISON_BIN" .cache/mesa-tools/bin/bison
           MESA_PIN=$(python3 -c "import json; print(json.load(open('scripts/data/adreno-compiler-inputs.json'))['mesa']['commit'])")
           git init -q .cache/mesa-work
           git -C .cache/mesa-work remote add origin https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa
