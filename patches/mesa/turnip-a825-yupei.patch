@@ -1,10 +1,10 @@
 Add Adreno 825 (chip_id 0x44030000, gen8_6_0, SM8735 / Xiaomi Pad 8 yupei) to Turnip freedreno_devices.py and tu_knl_darwin.cc.
 
 diff --git a/src/freedreno/common/freedreno_devices.py b/src/freedreno/common/freedreno_devices.py
-index bf6ef13..7c1a825 100644
+index bf6ef13..38ece41 100644
 --- a/src/freedreno/common/freedreno_devices.py
 +++ b/src/freedreno/common/freedreno_devices.py
-@@ -1371,6 +1371,24 @@ add_gpus([
+@@ -1375,6 +1375,25 @@ add_gpus([
          raw_magic_regs = a8xx_base_raw_magic_regs,
      ))
  
@@ -31,10 +31,10 @@ index bf6ef13..7c1a825 100644
          GPUId(chip_id=0x44030a20, name="Adreno (TM) 829"), # KGSL
      ], A6xxGPUInfo(
 diff --git a/src/freedreno/vulkan/tu_knl_darwin.cc b/src/freedreno/vulkan/tu_knl_darwin.cc
-index 1111111..2222222 100644
+index 8ff5cd5..d1a3224 100644
 --- a/src/freedreno/vulkan/tu_knl_darwin.cc
 +++ b/src/freedreno/vulkan/tu_knl_darwin.cc
-@@ -1440,6 +1440,8 @@ tu_knl_darwin_load(struct tu_instance *instance, int fd)
+@@ -1192,6 +1192,8 @@ tu_knl_darwin_load(struct tu_instance *instance)
        device->dev_id.gpu_id = 740;
     else if (info->chip_id == 0x44050001) /* Adreno 830, gen8_0_1 (SM8750) */
        device->dev_id.gpu_id = 830;
