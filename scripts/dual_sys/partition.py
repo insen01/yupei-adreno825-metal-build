@@ -58,9 +58,7 @@ def block_path(value):
 def identity(adb):
     require(adb.shell('id -u') == '0', 'ADB must already run as root in recovery')
     twrp = adb.shell('getprop ro.twrp.version')
-    # Some TWRP builds set sys.boot_completed=1; ro.bootmode still tells recovery apart.
-    android = adb.shell('getprop sys.boot_completed') == '1' and adb.shell('getprop ro.bootmode') != 'recovery'
-    require(twrp and not android, 'boot a compatible TWRP recovery first')
+    require(twrp and adb.shell('getprop sys.boot_completed') != '1', 'boot a compatible TWRP recovery first')
     serial = adb.shell('getprop ro.serialno') or adb.shell('getprop ro.boot.serialno')
     require(serial, 'recovery did not report a hardware serial')
     raw = block_path(adb.shell('readlink -f /dev/block/by-name/userdata'))

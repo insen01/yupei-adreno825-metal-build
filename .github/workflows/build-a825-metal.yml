@@ -1,4 +1,4 @@
-name: Build Adreno 825 iOS Metal 3D Userspace
+name: Build Adreno 825 iPadOS 27 (arm64e) Metal 3D Userspace
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ jobs:
       - name: Checkout build repo
         uses: actions/checkout@v4
 
-      - name: Install build tools (Homebrew + Rust)
+      - name: Install build tools (Homebrew + Rust + rust-src)
         run: |
           HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
             brew install glslang shaderc spirv-tools bison llvm
@@ -24,13 +24,12 @@ jobs:
           echo "$LLVM_PREFIX/bin" >> "$GITHUB_PATH"
           echo "$BREW_PREFIX/bin" >> "$GITHUB_PATH"
           echo "BISON_BIN=$BISON_PREFIX/bin/bison" >> "$GITHUB_ENV"
-          # Ensure Rust 1.98.0 (or fallback to latest stable if 1.98.0 is not yet published)
-          if rustup toolchain install 1.98.0 --profile minimal --target aarch64-apple-ios; then
-            echo "Installed Rust 1.98.0"
+          if rustup toolchain install 1.98.0 --profile minimal --component rust-src --target aarch64-apple-ios; then
+            echo "Installed Rust 1.98.0 + rust-src"
           else
-            rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+            rustup toolchain install stable --profile minimal --component rust-src --target aarch64-apple-ios
             STABLE_VER=$(rustc +stable --version | awk '{print $2}')
-            echo "Rust 1.98.0 unavailable, using stable ($STABLE_VER)"
+            echo "Rust 1.98.0 unavailable, using stable ($STABLE_VER) + rust-src"
             python3 -c '
           from pathlib import Path
           p = Path("scripts/build-adreno-metal-bridge.py")
@@ -63,22 +62,23 @@ jobs:
 
       - name: Fetch metal2vulkan (pinned)
         run: |
-          M2V_PIN=$(python3 -c "import re; s=open('scripts/build-adreno-metal-bridge.py').read(); print(re.search(r\"PIN\\s*=\\s*'([0-9a-f]{40})'\", s).group(1))")
-          echo "metal2vulkan PIN=$M2V_PIN"
+          M2V_REPO=$(python3 -c "import json; print(json.load(open('scripts/data/gpu-metal-vulkan-inputs.json'))['translator']['repository'])")
+          M2V_PIN=$(python3 -c "import json; print(json.load(open('scripts/data/gpu-metal-vulkan-inputs.json'))['translator']['commit'])")
+          echo "metal2vulkan REPO=$M2V_REPO PIN=$M2V_PIN"
           git init -q .cache/gpu-reference/metal2vulkan
-          git -C .cache/gpu-reference/metal2vulkan remote add origin https://github.com/steelbrain/metal2vulkan
+          git -C .cache/gpu-reference/metal2vulkan remote add origin "$M2V_REPO"
           git -C .cache/gpu-reference/metal2vulkan fetch --depth=1 --filter=blob:none origin "$M2V_PIN"
           git -C .cache/gpu-reference/metal2vulkan checkout -q --detach FETCH_HEAD
 
-      - name: Build Turnip (libvulkan_freedreno.dylib for iOS arm64)
+      - name: Build Turnip (libvulkan_freedreno.dylib for iPadOS 27 arm64e)
         run: |
-          python3 scripts/build-turnip-darwin.py --target ios
+          python3 scripts/build-turnip-darwin.py --target ios27
 
-      - name: Build NativeAdrenoMetal.bundle + metal2vulkan bridge + adrenoprobed (4 KiB ad-hoc signed)
+      - name: Build NativeAdrenoMetal.bundle + metal2vulkan bridge + adrenoprobed (arm64e, 4 KiB ad-hoc signed)
         run: |
-          python3 scripts/build-adreno-metal-plugin.py
+          python3 scripts/build-adreno-metal-plugin.py --target ios27 --pagesize 4096 --no-replay
 
-      - name: Verify signatures, chip_id 0x44030000, and package artifact
+      - name: Verify signatures, arm64e, chip_id 0x44030000, and package artifact
         run: |
           P=build/adreno-metal-plugin
           for f in "$P/NativeAdrenoMetal.bundle" "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib" "$P/adrenoprobed"; do
@@ -89,12 +89,12 @@ jobs:
           strings "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib" | grep -x 'Adreno (TM) 825'
           python3 -c "import sys; b=open(sys.argv[1],'rb').read(); n=b.count((0x44030000).to_bytes(4,'little')); print('chip id 0x44030000 in Turnip:', n); sys.exit(n==0)" \
             "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib"
-          tar -czf adreno825-metal-ios27.tar.gz -C build adreno-metal-plugin
-          ls -lh adreno825-metal-ios27.tar.gz
+          tar -czf adreno825-metal-ios27-arm64e.tar.gz -C build adreno-metal-plugin
+          ls -lh adreno825-metal-ios27-arm64e.tar.gz
 
-      - name: Upload signed Adreno 825 Metal bundle artifact
+      - name: Upload signed Adreno 825 iPadOS 27 arm64e Metal bundle artifact
         uses: actions/upload-artifact@v4
         with:
-          name: adreno825-metal-ios27
-          path: adreno825-metal-ios27.tar.gz
+          name: adreno825-metal-ios27-arm64e
+          path: adreno825-metal-ios27-arm64e.tar.gz
           retention-days: 14

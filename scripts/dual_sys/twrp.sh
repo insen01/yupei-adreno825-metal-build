@@ -7,8 +7,7 @@ cd "$(dirname "$0")"
 stop() { echo "STOP: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || stop 'root recovery required'
 [ -n "$(getprop ro.twrp.version)" ] || stop 'TWRP required'
-# Some TWRP builds set sys.boot_completed=1; ro.bootmode still tells recovery apart.
-[ "$(getprop sys.boot_completed)" != 1 ] || [ "$(getprop ro.bootmode)" = recovery ] || stop 'Android is running'
+[ "$(getprop sys.boot_completed)" != 1 ] || stop 'Android is running'
 for command in sha256sum cmp dd blockdev readlink sync umount; do
     command -v "$command" >/dev/null || stop "missing command: $command"
 done

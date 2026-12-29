@@ -29,13 +29,14 @@ def load_toml(path):
         raise Error(f'{path}: {error}') from None
 
 
-BUILD_PATHS = {'device', 'out', 'uefi', 'edk2', 'kernelcache', 'kernel',
+BUILD_PATHS = {'clang_bin', 'kernel_sdk', 'kernel_tools', 'device', 'out', 'uefi', 'edk2', 'kernelcache', 'kernel',
                'trust_cache', 'owner_trust_cache', 'data_ramdisk', 'gpu_addon',
                'dtb', 'fd', 'ramdisk', 'output'}
-BUILD_ENV = {'device': 'UNIXNU_DEVICE', 'out': 'UNIXNU_OUT', 'uefi': 'UNIXNU_UEFI',
+BUILD_ENV = {'clang_bin': 'CLANG_BIN', 'kernel_sdk': 'UNIXNU_KERNEL_SDK', 'kernel_tools': 'UNIXNU_KERNEL_TOOLS', 'device': 'UNIXNU_DEVICE', 'out': 'UNIXNU_OUT', 'uefi': 'UNIXNU_UEFI',
              'edk2': 'UNIXNU_EDK2', 'kernelcache': 'UNIXNU_KERNELCACHE',
              'dtb': 'UNIXNU_DTB', 'ipsw': 'UNIXNU_IPSW',
-             'unique_chip_id': 'UNIXNU_UNIQUE_CHIP_ID', 'jobs': 'JOBS'}
+             'unique_chip_id': 'UNIXNU_UNIQUE_CHIP_ID', 'jobs': 'JOBS', 'boot_menu_theme': 'UNIXNU_BOOT_MENU_THEME',
+             'gpu_backend': 'UNIXNU_GPU_BACKEND'}
 
 
 def load_build_options(args):
@@ -50,7 +51,7 @@ def load_build_options(args):
     if set(document) - {'build'} or not isinstance(document.get('build'), dict):
         raise Error(f'{path}: expected a [build] table')
     options = document['build']
-    allowed = BUILD_PATHS | {'ipsw', 'unique_chip_id', 'jobs', 'target', 'kernel_args'}
+    allowed = BUILD_PATHS | {'ipsw', 'unique_chip_id', 'jobs', 'target', 'kernel_args', 'boot_menu_theme', 'gpu_backend'}
     for key, value in options.items():
         if key not in allowed:
             raise Error(f'{path}: unknown build option {key}')
@@ -68,6 +69,14 @@ def load_build_options(args):
             raise Error(f'{path}: {key} must be a nonempty string')
         if key == 'target' and value not in ('DEBUG', 'RELEASE'):
             raise Error(f'{path}: target must be DEBUG or RELEASE')
+        if key == 'boot_menu_theme':
+            value = value.lower()
+            if value not in ('default', 'oc-like'):
+                raise Error(f'{path}: boot_menu_theme must be default or oc-like')
+        if key == 'gpu_backend':
+            value = value.lower()
+            if value not in ('native', 'm2v'):
+                raise Error(f'{path}: gpu_backend must be native or m2v')
         if getattr(args, key, None) is not None or os.environ.get(BUILD_ENV.get(key, '')):
             continue
         if key in BUILD_PATHS or (key == 'ipsw' and '://' not in value):
@@ -107,6 +116,33 @@ def parse_config(text):
     return values
 
 
+def active_page_size(ctx):
+    """Return active CPU page size in bytes: 16384 when CONFIG_XNU_ARM64_16K_PAGES=y or [arch] page_size=16384, else 4096."""
+    cfg = {}
+    config_path = getattr(ctx, 'config_path', None)
+    if config_path and Path(config_path).is_file():
+        cfg = parse_config(Path(config_path).read_text())
+    elif getattr(ctx, 'config', None):
+        cfg = ctx.config
+    elif getattr(ctx, 'config_name', None) and getattr(ctx, 'device', None):
+        selected = Path(ctx.device) / 'configs' / ctx.config_name
+        if selected.is_file():
+            cfg = parse_config(selected.read_text())
+    if 'XNU_ARM64_16K_PAGES' in cfg:
+        return 16384 if cfg['XNU_ARM64_16K_PAGES'] else 4096
+    board = getattr(ctx, 'board', None) or {}
+    arch_page = board.get('arch', {}).get('page_size')
+    if arch_page is not None:
+        try:
+            page_size = int(arch_page)
+        except (TypeError, ValueError):
+            page_size = None
+        if page_size not in (4096, 16384):
+            raise Error(f'[arch] page_size must be 4096 or 16384, got {arch_page!r}')
+        return page_size
+    return 4096
+
+
 class Context:
     """Everything the steps need: repositories, options, board, config and the output layout."""
 
@@ -136,7 +172,7 @@ class Context:
         self.board = self.raw_board
         if self.schema_version == 2:
             from . import profiles
-            self.board = profiles.load(self, allow_fetch=args.command in ('fetch', 'tree', 'build', 'defconfig'))
+            self.board = profiles.load(self, allow_fetch=args.command in ('fetch', 'tree', 'build', 'defconfig', 'release'))
         self.name = self.board.get('board', {}).get('name')
         if not self.name:
             raise Error('board.toml needs [board] name')
@@ -148,11 +184,19 @@ class Context:
         if self.schema_version == 2:
             configurations = state.get('configurations', {})
             selected = (getattr(args, 'name', None) if args.command == 'defconfig' else None)
-            selected = selected or configurations.get(str(self.device)) or self.board.get('kernel', {}).get('defconfig')
+            from . import profiles
+            os_name = profiles.resolve_os(self, args.os) if getattr(args, 'os', None) else self.board['board']['os_profile']
+            # [package.defconfig] maps an OS profile to its defconfig; the packaging command always uses it, other commands when --os is given.
+            per_os = self.raw_board.get('package', {}).get('defconfig', {}).get(os_name)
+            if per_os and (args.command == 'release' or getattr(args, 'os', None)):
+                selected = selected or per_os
+            else:
+                selected = selected or configurations.get(str(self.device))
+            selected = selected or per_os or self.board.get('kernel', {}).get('defconfig')
             if not selected or Path(selected).name != selected or selected in ('.', '..'):
                 raise Error('schema_version = 2 needs [kernel] defconfig or a selected defconfig')
             self.config_name = selected
-            self.work /= self.board['board']['os_profile']
+            self.work /= os_name
             self.work /= selected.removesuffix('_defconfig')
         self.tree = self.work / 'tree'
         self.logs = self.work / 'logs'
@@ -187,6 +231,8 @@ class Context:
     def need_config(self):
         if not self.config_path.is_file():
             raise Error(f'no configuration: run "unixnu defconfig NAME" first (see {self.device / "configs"})')
+        # Re-read: a release writes the configuration at its preflight step, after this context exists.
+        self.config = parse_config(self.config_path.read_text())
         return self.config
 
     def option_text(self, flag, env=None):
