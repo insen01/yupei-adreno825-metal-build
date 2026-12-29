@@ -80,7 +80,7 @@ jobs:
 
       - name: Verify signatures, arm64e, chip_id 0x44030000, and package artifact
         run: |
-          P=build/adreno-metal-plugin
+          P=build/adreno-metal-plugin27
           for f in "$P/NativeAdrenoMetal.bundle" "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib" "$P/adrenoprobed"; do
             codesign --verify --strict "$f"
             codesign --display --verbose=4 "$f" 2>&1 | grep -E '^(Identifier|CDHash|Page size)='
@@ -89,7 +89,7 @@ jobs:
           strings "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib" | grep -x 'Adreno (TM) 825'
           python3 -c "import sys; b=open(sys.argv[1],'rb').read(); n=b.count((0x44030000).to_bytes(4,'little')); print('chip id 0x44030000 in Turnip:', n); sys.exit(n==0)" \
             "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib"
-          tar -czf adreno825-metal-ios27-arm64e.tar.gz -C build adreno-metal-plugin
+          tar -czf adreno825-metal-ios27-arm64e.tar.gz -C build adreno-metal-plugin27
           ls -lh adreno825-metal-ios27-arm64e.tar.gz
 
       - name: Upload signed Adreno 825 iPadOS 27 arm64e Metal bundle artifact
