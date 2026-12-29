@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-a825-metal:
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Checkout build repo
