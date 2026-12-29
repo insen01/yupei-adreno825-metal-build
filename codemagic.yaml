@@ -1,0 +1,95 @@
+workflows:
+  build-a825-metal:
+    name: Build Adreno 825 iPadOS 27 (arm64e) Metal 3D Userspace
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install build tools (Homebrew + Rust + rust-src)
+        script: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
+            brew install glslang shaderc spirv-tools bison llvm
+          BISON_PREFIX=$(brew --prefix bison)
+          LLVM_PREFIX=$(brew --prefix llvm)
+          BREW_PREFIX=$(brew --prefix)
+          export PATH="$BISON_PREFIX/bin:$LLVM_PREFIX/bin:$BREW_PREFIX/bin:$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          if rustup toolchain install 1.98.0 --profile minimal --component rust-src --target aarch64-apple-ios; then
+            echo "Installed Rust 1.98.0 + rust-src"
+          else
+            rustup toolchain install stable --profile minimal --component rust-src --target aarch64-apple-ios
+            STABLE_VER=$(rustc +stable --version | awk '{print $2}')
+            echo "Rust 1.98.0 unavailable, using stable ($STABLE_VER) + rust-src"
+            python3 -c '
+          from pathlib import Path
+          p = Path("scripts/build-adreno-metal-bridge.py")
+          s = p.read_text()
+          s = s.replace("+1.98.0", "+stable").replace("rust-version = \"1.98\"", "rust-version = \"1.85\"")
+          p.write_text(s)
+          '
+          fi
+          xcrun --sdk iphoneos --show-sdk-path
+          "$BISON_PREFIX/bin/bison" --version | head -n 1
+          "$LLVM_PREFIX/bin/llvm-as" --version | head -n 1
+
+      - name: Prepare Mesa (sparse) and apply Turnip + Adreno 825 patches
+        script: |
+          set -euo pipefail
+          BISON_PREFIX=$(brew --prefix bison)
+          mkdir -p .cache/mesa-tools/bin .cache/gpu-reference
+          ln -sfn "$BISON_PREFIX/bin/bison" .cache/mesa-tools/bin/bison
+          MESA_PIN=$(python3 -c "import json; print(json.load(open('scripts/data/adreno-compiler-inputs.json'))['mesa']['commit'])")
+          git init -q .cache/mesa-work
+          git -C .cache/mesa-work remote add origin https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa
+          git -C .cache/mesa-work fetch --depth=1 --filter=blob:none origin "$MESA_PIN"
+          git -C .cache/mesa-work sparse-checkout init --cone
+          git -C .cache/mesa-work sparse-checkout set $(python3 -c "import json; print(' '.join(json.load(open('scripts/data/adreno-compiler-inputs.json'))['mesa']['sparse_directories']))")
+          git -C .cache/mesa-work checkout -q --detach FETCH_HEAD
+          for p in $(python3 -c "import json; print(' '.join(json.load(open('scripts/data/adreno-compiler-inputs.json'))['patches']))"); do
+            echo "Applying $p ..."
+            git -C .cache/mesa-work apply "$PWD/$p"
+          done
+          python3 -m venv .cache/mesa-venv
+          .cache/mesa-venv/bin/pip install -q -r scripts/requirements-adreno-compiler.txt
+
+      - name: Fetch metal2vulkan (pinned)
+        script: |
+          set -euo pipefail
+          M2V_REPO=$(python3 -c "import json; print(json.load(open('scripts/data/gpu-metal-vulkan-inputs.json'))['translator']['repository'])")
+          M2V_PIN=$(python3 -c "import json; print(json.load(open('scripts/data/gpu-metal-vulkan-inputs.json'))['translator']['commit'])")
+          echo "metal2vulkan REPO=$M2V_REPO PIN=$M2V_PIN"
+          git init -q .cache/gpu-reference/metal2vulkan
+          git -C .cache/gpu-reference/metal2vulkan remote add origin "$M2V_REPO"
+          git -C .cache/gpu-reference/metal2vulkan fetch --depth=1 --filter=blob:none origin "$M2V_PIN"
+          git -C .cache/gpu-reference/metal2vulkan checkout -q --detach FETCH_HEAD
+
+      - name: Build Turnip + NativeAdrenoMetal.bundle + adrenoprobed (iPadOS 27 arm64e, 4 KiB signed)
+        script: |
+          set -euo pipefail
+          BISON_PREFIX=$(brew --prefix bison)
+          LLVM_PREFIX=$(brew --prefix llvm)
+          BREW_PREFIX=$(brew --prefix)
+          export PATH="$BISON_PREFIX/bin:$LLVM_PREFIX/bin:$BREW_PREFIX/bin:$HOME/.cargo/bin:$PATH"
+          python3 scripts/build-turnip-darwin.py --target ios27
+          python3 scripts/build-adreno-metal-plugin.py --target ios27 --pagesize 4096 --no-replay
+
+      - name: Verify signatures, arm64e, chip_id 0x44030000, and package artifact
+        script: |
+          set -euo pipefail
+          P=build/adreno-metal-plugin
+          for f in "$P/NativeAdrenoMetal.bundle" "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib" "$P/adrenoprobed"; do
+            codesign --verify --strict "$f"
+            codesign --display --verbose=4 "$f" 2>&1 | grep -E '^(Identifier|CDHash|Page size)='
+          done
+          file "$P/NativeAdrenoMetal.bundle/NativeAdrenoMetal" "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib" "$P/adrenoprobed"
+          strings "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib" | grep -x 'Adreno (TM) 825'
+          python3 -c "import sys; b=open(sys.argv[1],'rb').read(); n=b.count((0x44030000).to_bytes(4,'little')); print('chip id 0x44030000 in Turnip:', n); sys.exit(n==0)" \
+            "$P/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib"
+          tar -czf adreno825-metal-ios27-arm64e.tar.gz -C build adreno-metal-plugin
+          ls -lh adreno825-metal-ios27-arm64e.tar.gz
+    artifacts:
+      - adreno825-metal-ios27-arm64e.tar.gz
