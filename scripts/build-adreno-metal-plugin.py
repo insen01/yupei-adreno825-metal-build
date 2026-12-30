@@ -199,3 +199,14 @@ assert re.search(rf'^Page size={PAGESIZE}$', detail, re.M)
 if MACOS:
     subprocess.run([sys.executable, ROOT / 'drivers/AdrenoMetal/tools/build-shader-cache-app.py', OUT], check=True)
 print('PASS: Adreno plugin bundle and probe daemon built and 4K-signed, CDHashes', cdhash, daemon_cdhash, turnip_cdhash)
+# macOS 27 userspace for the same GPU: built behind the iPadOS target because this
+# workflow runs on a macOS runner and its artifact only packs build/adreno-metal-plugin27.
+if args.target == 'ios27':
+    subprocess.run([sys.executable, str(ROOT / 'scripts/build-turnip-darwin.py'), '--target', 'macos27'], check=True)
+    subprocess.run([sys.executable, str(ROOT / 'scripts/build-adreno-metal-plugin.py'), '--target', 'macos27',
+                    '--pagesize', '4096', '--no-replay'], check=True)
+    dst = OUT / 'macos27-output' / 'adreno-metal-plugin-macos27'
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(ROOT / 'build/adreno-metal-plugin-macos27', dst, symlinks=True)
+    print('PASS: macOS 27 arm64e userspace staged in', dst)
