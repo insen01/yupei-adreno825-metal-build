@@ -22,28 +22,17 @@ jobs:
       - name: Fetch and decrypt macOS 27.3 OS.dmg (141-22233-021.dmg.aea)
         run: |
           mkdir -p work
-          python3 - <<'PY'
-          import sys
-          from pathlib import Path
-          sys.path.insert(0, "unixnu/scripts")
-          from unixnu.ipsw import IpswSource
-          src = IpswSource(
-              "https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw",
-              Path("work"),
-              product="Mac17,11",
-              build="26C5035r",
-              device_class="k114cap",
-          )
-          dmg = src.disk_image("OS")
-          print("READY OS DMG:", dmg, dmg.stat().st_size)
-          Path("work/os_dmg_path.txt").write_text(str(dmg))
-          PY
+          curl -fL --retry 5 -r 4790822099-16199328978 \
+            -o work/141-22233-021.dmg.aea \
+            "https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw"
+          ipsw fw aea work/141-22233-021.dmg.aea -o work
+          rm -f work/141-22233-021.dmg.aea
+          ls -lh work/141-22233-021.dmg
 
       - name: Build macOS 27.3 Data Seed (45 GiB, auto-login yupei/yupei)
         run: |
-          OS_DMG="$(cat work/os_dmg_path.txt)"
           sudo python3 unixnu/scripts/make-macos-data-seed.py \
-            "$OS_DMG" \
+            work/141-22233-021.dmg \
             work/macos-data-seed.dbrdisk \
             --gib 45 \
             --skip-setup \
