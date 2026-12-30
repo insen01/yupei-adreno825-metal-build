@@ -1,0 +1,61 @@
+name: Build macOS 27.3 Data Seed (yupei)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-macos-data-seed.yml'
+
+jobs:
+  build-seed:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Install ipsw
+        run: brew install blacktop/tap/ipsw
+
+      - name: Clone UniXNU (scripts + DarwinBoot packed_ramdisk)
+        run: |
+          git clone --depth=1 https://github.com/UniXNU/UniXNU.git unixnu
+          git -C unixnu submodule update --init --depth=1 drivers/DarwinBoot
+
+      - name: Fetch and decrypt macOS 27.3 OS.dmg (141-22233-021.dmg.aea)
+        run: |
+          mkdir -p work
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "unixnu/scripts")
+          from unixnu.ipsw import IpswSource
+          src = IpswSource(
+              "https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw",
+              Path("work"),
+              product="Mac17,11",
+              build="26C5035r",
+              device_class="k114cap",
+          )
+          dmg = src.disk_image("OS")
+          print("READY OS DMG:", dmg, dmg.stat().st_size)
+          Path("work/os_dmg_path.txt").write_text(str(dmg))
+          PY
+
+      - name: Build macOS 27.3 Data Seed (45 GiB, auto-login yupei/yupei)
+        run: |
+          OS_DMG="$(cat work/os_dmg_path.txt)"
+          sudo python3 unixnu/scripts/make-macos-data-seed.py \
+            "$OS_DMG" \
+            work/macos-data-seed.dbrdisk \
+            --gib 45 \
+            --skip-setup \
+            --user yupei:yupei \
+            --real-name "Yupei User" \
+            --auto-login \
+            --volume-uuid 79157BD4-6A8C-45D6-A0EB-11FEA89BDE46
+          ls -lh work/macos-data-seed.dbrdisk
+
+      - name: Upload macOS 27.3 Data Seed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yupei-macos27-data-seed
+          path: work/macos-data-seed.dbrdisk
+          retention-days: 7
