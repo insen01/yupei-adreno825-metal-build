@@ -742,6 +742,20 @@ static id deviceForPort(unsigned port) {
             char text[64];
             snprintf(text, sizeof text, "PUB no device: %.40s", nmb_last_error());
             streamText(*gpu, text);
+            // m20 diagnostic: the kernel keeps 63 characters for this process's text row, which cut the Vulkan error
+            // after 'vkEnumer'. Send overlapping 56-character slices of the whole message, 4 s apart (E0..E5).
+            {
+                const char *why = nmb_last_error();
+                const size_t whyLen = strlen(why);
+                for (unsigned part = 0; part * 36 < whyLen && part < 6; ++part) {
+                    const size_t off = part * 36;
+                    const size_t take = whyLen - off > 56 ? 56 : whyLen - off;
+                    const std::string line = "E" + std::to_string(part) + " " + std::string(why + off, take);
+                    auto *target = gpu;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(part) * 4 * NSEC_PER_SEC),
+                                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ streamText(*target, line.c_str()); });
+                }
+            }
             return nil;
         }
         gpu->mark(0x6802);
