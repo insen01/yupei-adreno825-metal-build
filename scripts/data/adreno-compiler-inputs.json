@@ -53,6 +53,7 @@
     "patches/mesa/turnip-a830-upstream.patch",
     "patches/mesa/turnip-a830-fixes.patch",
     "patches/mesa/turnip-darwin-kmd.patch",
+    "patches/mesa/turnip-darwin-submit-split-at-command-buffers.patch",
     "patches/mesa/turnip-graphics-cache-feedback.patch",
     "patches/mesa/turnip-empty-scissor.patch",
     "patches/mesa/turnip-builtin-shader-pack.patch",
