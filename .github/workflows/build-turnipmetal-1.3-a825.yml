@@ -26,11 +26,12 @@ jobs:
           BREW_PREFIX=$(brew --prefix)
           python3 -m venv "$RUNNER_TEMP/tm-venv"
           "$RUNNER_TEMP/tm-venv/bin/pip" install --quiet meson ninja mako packaging pyyaml
-          echo "$RUNNER_TEMP/tm-venv/bin" >> "$GITHUB_PATH"
-          echo "$BISON_PREFIX/bin" >> "$GITHUB_PATH"
-          echo "$FLEX_PREFIX/bin" >> "$GITHUB_PATH"
           echo "$BREW_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "$FLEX_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "$BISON_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/tm-venv/bin" >> "$GITHUB_PATH"
           echo "LLVM_BIN=$LLVM_PREFIX/bin" >> "$GITHUB_ENV"
+          echo "VENV_PY=$RUNNER_TEMP/tm-venv/bin/python3" >> "$GITHUB_ENV"
           xcrun --sdk macosx --show-sdk-path
           xcrun --sdk macosx --show-sdk-version
           "$BISON_PREFIX/bin/bison" --version | head -n 1
@@ -42,7 +43,7 @@ jobs:
 
       - name: Build TurnipMetal.bundle for Adreno 825 (0x44030000)
         run: |
-          python3 scripts/build-turnipmetal-macos26.py \
+          "$VENV_PY" scripts/build-turnipmetal-macos26.py \
             --repo "$RUNNER_TEMP/TurnipMetal" \
             --work "$RUNNER_TEMP/tm-work" \
             --out "$RUNNER_TEMP/tm-out" \
