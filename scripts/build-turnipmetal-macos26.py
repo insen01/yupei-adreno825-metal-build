@@ -412,11 +412,42 @@ def build_compiler(repo: Path, work: Path, backend_out: Path, sdk: Path, sdk_ver
 
 
 def cdhash_of(binary: Path) -> str:
-    out = subprocess.run(['codesign', '-dvv', str(binary)], capture_output=True, text=True, check=True)
+    import struct
+    data = binary.read_bytes()
+    magic, _, _, _, ncmds, _, _, _ = struct.unpack_from('<IIIIIIII', data, 0)
+    assert magic == 0xfeedfacf, f'{binary}: not 64-bit Mach-O'
+    off = 32
+    sig_off = sig_sz = 0
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from('<II', data, off)
+        if cmd == 0x1d:  # LC_CODE_SIGNATURE
+            sig_off, sig_sz = struct.unpack_from('<II', data, off + 8)
+            break
+        off += cmdsize
+    assert sig_off and sig_sz, f'{binary}: missing LC_CODE_SIGNATURE'
+    sb = data[sig_off:sig_off + sig_sz]
+    sb_magic, _, count = struct.unpack_from('>III', sb, 0)
+    assert sb_magic == 0xfade0cc0, f'{binary}: bad SuperBlob magic'
+    cdhash = None
+    for i in range(count):
+        slot_type, slot_off = struct.unpack_from('>II', sb, 12 + i * 8)
+        if slot_type == 0:  # CSSLOT_CODEDIRECTORY
+            cd_magic, cd_len = struct.unpack_from('>II', sb, slot_off)
+            assert cd_magic == 0xfade0c02, f'{binary}: bad CodeDirectory magic'
+            cd = sb[slot_off:slot_off + cd_len]
+            hash_type, page_size_log2 = cd[37], cd[39]
+            assert hash_type == 2, f'{binary}: expected SHA-256 hash_type=2, got {hash_type}'
+            assert page_size_log2 == 12, f'{binary}: expected 4 KiB pages (log2=12), got {page_size_log2}'
+            cdhash = hashlib.sha256(cd).hexdigest()[:40]
+            break
+    assert cdhash, f'{binary}: no CodeDirectory slot found'
+    # Cross-check with codesign -dvvv if available
+    out = subprocess.run(['codesign', '-dvvv', str(binary)], capture_output=True, text=True, check=True)
     combined = out.stdout + '\n' + out.stderr
     m = re.search(r'^CDHash=([0-9a-fA-F]{40})', combined, re.MULTILINE)
-    assert m, f'CDHash not found in codesign -dvv {binary}:\n{combined}'
-    return m.group(1).lower()
+    if m:
+        assert m.group(1).lower() == cdhash, f'CDHash mismatch: codesign={m.group(1)} vs macho={cdhash}'
+    return cdhash
 
 
 def build_driver_and_bundle(repo: Path, work: Path, mesa_tree: Path, backend_out: Path, compiler_dylib: Path, out_dir: Path, sdk: Path, sdk_ver: str, clangxx: Path, ld: Path, jobs: str):

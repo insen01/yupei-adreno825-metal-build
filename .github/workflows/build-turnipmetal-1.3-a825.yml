@@ -41,6 +41,18 @@ jobs:
           git clone --depth 1 --branch v1.3.0 https://github.com/yzddmr6/TurnipMetal.git "$RUNNER_TEMP/TurnipMetal"
           git -C "$RUNNER_TEMP/TurnipMetal" rev-parse HEAD
 
+      - name: Cache LLVM & Mesa build workdir
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/tm-work/compiler/llvm
+            ${{ runner.temp }}/tm-work/compiler/llvm-native-tblgen/bin/llvm-tblgen
+            ${{ runner.temp }}/tm-work/compiler/llvm-build
+            ${{ runner.temp }}/tm-work/mesa-git
+          key: tm13-a825-llvm21-v1-${{ hashFiles('scripts/build-turnipmetal-macos26.py') }}
+          restore-keys: |
+            tm13-a825-llvm21-v1-
+
       - name: Build TurnipMetal.bundle for Adreno 825 (0x44030000)
         run: |
           "$VENV_PY" scripts/build-turnipmetal-macos26.py \
