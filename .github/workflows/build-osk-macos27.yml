@@ -1,0 +1,47 @@
+name: Build ErhaiTouchKeyboard + erhai-osk (yupei, macOS 27 arm64e, 4K pages)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/build-osk-macos27.yml'
+      - 'scripts/build-osk-macos26.py'
+
+jobs:
+  build-osk-yupei:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
+      - name: Checkout onepluspad-2pro-macos v1.3.0
+        run: |
+          git clone --depth 1 --branch v1.3.0 --filter=blob:none --sparse \
+            https://github.com/yzddmr6/onepluspad-2pro-macos.git "$RUNNER_TEMP/op2p"
+          git -C "$RUNNER_TEMP/op2p" sparse-checkout set userland/osk drivers/common/include/Sm8750BoardServices.h
+          git -C "$RUNNER_TEMP/op2p" rev-parse HEAD
+
+      - name: Build & 4K-sign ErhaiTouchKeyboard + erhai-osk
+        run: |
+          python3 scripts/build-osk-macos26.py \
+            --repo "$RUNNER_TEMP/op2p" \
+            --work "$RUNNER_TEMP/osk-work" \
+            --out "$RUNNER_TEMP/osk-out"
+
+      - name: Verify staged tree & entitlements
+        run: |
+          find "$RUNNER_TEMP/osk-out/Library" -type f | sort
+          cat "$RUNNER_TEMP/osk-out/osk-trust.json"
+          codesign -d --entitlements :- "$RUNNER_TEMP/osk-out/Library/Application Support/ErhaiOSK/erhai-osk"
+          codesign -d --entitlements :- "$RUNNER_TEMP/osk-out/Library/Input Methods/ErhaiTouchKeyboard.app"
+
+      - name: Upload yupei OSK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yupei-osk-macos27
+          path: |
+            ${{ runner.temp }}/osk-out/Library
+            ${{ runner.temp }}/osk-out/osk-trust.json
+          retention-days: 14
