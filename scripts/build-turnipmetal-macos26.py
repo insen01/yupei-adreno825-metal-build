@@ -186,15 +186,16 @@ class Symbols:
 
 
 class MesonBuild:
-    def __init__(self, tree: Path, directory: Path, options, llvm_nm: Path, llvm_ar: Path, cross=None, jobs='8'):
+    def __init__(self, tree: Path, directory: Path, options, llvm_nm: Path, llvm_ar: Path, cross=None, native=None, jobs='8'):
         self.tree, self.directory = tree, directory
         self.nm, self.ar, self.prefix = llvm_nm, llvm_ar, '_'
         stamp = directory / '.options'
-        wanted = '\n'.join([*OPTIONS, *options, cross.read_text() if cross else ''])
+        wanted = '\n'.join([*OPTIONS, *options, cross.read_text() if cross else '', native.read_text() if native else ''])
         if not stamp.is_file() or stamp.read_text() != wanted:
             shutil.rmtree(directory, ignore_errors=True)
             run('meson', 'setup', '--wrap-mode=nodownload', directory, tree,
                 *(['--cross-file', cross] if cross else []),
+                *(['--native-file', native] if native else []),
                 *('-D' + o for o in [*OPTIONS, *options]))
             stamp.write_text(wanted)
         run('ninja', '-C', directory, '-j' + jobs, LIBRARY)
@@ -290,7 +291,10 @@ def build_backend(repo: Path, work: Path, sdk: Path, clang: Path, clangxx: Path,
     without_kernel = 'freedreno-kmds=wsl'
 
     # Host (arm64 macOS) compiler to generate builtin_shaders.h
-    host = MesonBuild(tree, out / 'build-host-compiler', [without_kernel, *checked], llvm_nm, llvm_ar, jobs=jobs)
+    # Disable pkg-config so Meson does not auto-detect Homebrew libraries (e.g. spirv-tools)
+    native = out / 'darwin.native'
+    native.write_text(f"[binaries]\nc = '{clang}'\ncpp = '{clangxx}'\nobjc = '{clang}'\nar = '{llvm_ar}'\npkg-config = '/usr/bin/false'\n")
+    host = MesonBuild(tree, out / 'build-host-compiler', [without_kernel, *checked], llvm_nm, llvm_ar, native=native, jobs=jobs)
     host_lib = host.archive(out / 'host-compiler/libturnip.a', vulkan=False)
     bs_src = tree / 'src/freedreno/vulkan/darwin/backend/builtin_shaders.cc'
     bs_obj = host.compile(bs_src, 'tu_shader.cc', out / 'builtin-shaders.o', '-std=c++20')
