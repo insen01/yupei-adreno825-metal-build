@@ -293,7 +293,12 @@ def build_backend(repo: Path, work: Path, sdk: Path, clang: Path, clangxx: Path,
     # Host (arm64 macOS) compiler to generate builtin_shaders.h
     # Disable pkg-config so Meson does not auto-detect Homebrew libraries (e.g. spirv-tools)
     native = out / 'darwin.native'
-    native.write_text(f"[binaries]\nc = '{clang}'\ncpp = '{clangxx}'\nobjc = '{clang}'\nar = '{llvm_ar}'\npkg-config = '/usr/bin/false'\n")
+    nflags = ['-isysroot', str(sdk)]
+    native.write_text(
+        f"[binaries]\nc = '{clang}'\ncpp = '{clangxx}'\nobjc = '{clang}'\nar = '{llvm_ar}'\npkg-config = '/usr/bin/false'\n"
+        f"[built-in options]\n"
+        + ''.join(f'{k}_args = {nflags!r}\n{k}_link_args = {nflags!r}\n' for k in ('c', 'cpp', 'objc'))
+    )
     host = MesonBuild(tree, out / 'build-host-compiler', [without_kernel, *checked], llvm_nm, llvm_ar, native=native, jobs=jobs)
     host_lib = host.archive(out / 'host-compiler/libturnip.a', vulkan=False)
     bs_src = tree / 'src/freedreno/vulkan/darwin/backend/builtin_shaders.cc'
