@@ -1,0 +1,67 @@
+name: Build TurnipMetal 1.3.0 (Adreno 825, macOS 27 arm64e, 4K pages)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/build-turnipmetal-1.3-a825.yml'
+      - 'scripts/build-turnipmetal-macos26.py'
+
+jobs:
+  build-turnipmetal-a825:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
+      - name: Install build tools (Homebrew + Python venv)
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
+            brew install bison flex glslang cmake ninja llvm
+          BISON_PREFIX=$(brew --prefix bison)
+          FLEX_PREFIX=$(brew --prefix flex)
+          LLVM_PREFIX=$(brew --prefix llvm)
+          BREW_PREFIX=$(brew --prefix)
+          python3 -m venv "$RUNNER_TEMP/tm-venv"
+          "$RUNNER_TEMP/tm-venv/bin/pip" install --quiet meson ninja mako packaging pyyaml
+          echo "$RUNNER_TEMP/tm-venv/bin" >> "$GITHUB_PATH"
+          echo "$BISON_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "$FLEX_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "$BREW_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "LLVM_BIN=$LLVM_PREFIX/bin" >> "$GITHUB_ENV"
+          xcrun --sdk macosx --show-sdk-path
+          xcrun --sdk macosx --show-sdk-version
+          "$BISON_PREFIX/bin/bison" --version | head -n 1
+
+      - name: Checkout TurnipMetal v1.3.0
+        run: |
+          git clone --depth 1 --branch v1.3.0 https://github.com/yzddmr6/TurnipMetal.git "$RUNNER_TEMP/TurnipMetal"
+          git -C "$RUNNER_TEMP/TurnipMetal" rev-parse HEAD
+
+      - name: Build TurnipMetal.bundle for Adreno 825 (0x44030000)
+        run: |
+          python3 scripts/build-turnipmetal-macos26.py \
+            --repo "$RUNNER_TEMP/TurnipMetal" \
+            --work "$RUNNER_TEMP/tm-work" \
+            --out "$RUNNER_TEMP/tm-out" \
+            --llvm-bin "$LLVM_BIN" \
+            --jobs "$(sysctl -n hw.ncpu)"
+
+      - name: Verify bundle contents & chip_id
+        run: |
+          ls -la "$RUNNER_TEMP/tm-out" "$RUNNER_TEMP/tm-out/TurnipMetal.bundle/Contents/MacOS" "$RUNNER_TEMP/tm-out/TurnipMetal.bundle/Contents/Resources"
+          cat "$RUNNER_TEMP/tm-out/trust.json"
+          strings "$RUNNER_TEMP/tm-out/TurnipMetal.bundle/Contents/MacOS/TurnipMetal" | grep "Adreno (TM) 825" | head -n 3
+          nm -gU "$RUNNER_TEMP/tm-out/TurnipMetal.bundle/Contents/MacOS/TurnipMetal" | grep TurnipMetalDevice
+          nm -gU "$RUNNER_TEMP/tm-out/TurnipMetal.bundle/Contents/Resources/libAdrenoCompiler.dylib" | grep MTLCompiler | head -n 5
+
+      - name: Upload TurnipMetal.bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: turnipmetal-1.3.0-a825-macos27
+          path: |
+            ${{ runner.temp }}/tm-out/TurnipMetal.bundle
+            ${{ runner.temp }}/tm-out/trust.json
+          retention-days: 14
