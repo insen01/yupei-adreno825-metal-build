@@ -1,0 +1,37 @@
+name: Build YupeiAudio.driver HAL PlugIn (yupei, macOS 27 arm64e, 4K pages)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/build-audio-hal-macos27.yml'
+      - 'scripts/build-audio-hal-macos26.py'
+
+jobs:
+  build-audio-hal-yupei:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
+      - name: Build & 4K-sign YupeiAudio.driver
+        run: |
+          python3 scripts/build-audio-hal-macos26.py \
+            --work "$RUNNER_TEMP/audio-work" \
+            --out "$RUNNER_TEMP/audio-out"
+
+      - name: Verify staged driver bundle
+        run: |
+          find "$RUNNER_TEMP/audio-out/Library" -type f | sort
+          cat "$RUNNER_TEMP/audio-out/audio-trust.json"
+
+      - name: Upload yupei Audio HAL artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yupei-audio-hal-macos27
+          path: |
+            ${{ runner.temp }}/audio-out/Library
+            ${{ runner.temp }}/audio-out/audio-trust.json
+          retention-days: 14
