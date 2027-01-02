@@ -20,7 +20,7 @@ jobs:
         run: |
           git clone --depth 1 --branch v1.3.0 --filter=blob:none --sparse \
             https://github.com/yzddmr6/onepluspad-2pro-macos.git "$RUNNER_TEMP/op2p"
-          git -C "$RUNNER_TEMP/op2p" sparse-checkout set userland/osk drivers/common/include/Sm8750BoardServices.h
+          git -C "$RUNNER_TEMP/op2p" sparse-checkout set userland/osk drivers/common/include
           git -C "$RUNNER_TEMP/op2p" rev-parse HEAD
 
       - name: Build & 4K-sign ErhaiTouchKeyboard + erhai-osk
